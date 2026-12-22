@@ -1,0 +1,14 @@
+# Copy to %LOCALAPPDATA%\NOCA-Vela\config.toml to override defaults.
+# Save keys with the desktop app or set environment variables.
+[voice]
+mode = "elevenlabs"              # or "openai" for native speech
+native_voice = "marin"
+idle_seconds = 15
+monthly_usd = 30.0              # estimated voice usage only, not a provider cap
+
+[noca]
+enabled = false
+sandbox = "vela-demo"
+target = "demo-desktop"         # exact linked VM name
+distro = "Ubuntu"               # WSL2 distribution on Windows
+executable = "/usr/local/bin/noca"  # replace with output of command -v noca

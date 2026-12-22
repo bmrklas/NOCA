@@ -1,0 +1,13 @@
+.venv/
+*.egg-info/
+*.wav
+*.pcm
+*.log
+*.sqlite*
+*.npz
+*.json
+*.toml
+!config.example.toml
+!pyproject.toml
+.env*
+.ruff_cache/
