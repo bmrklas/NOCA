@@ -150,7 +150,7 @@ class Jobs:
                 data = bytearray()
                 while chunk := await proc.stdout.read(65536):
                     data.extend(chunk)
-                    if len(data) > 4_000_000:
+                    if len(data) > (16_000_000 if args[:2] == ("task", "view") else 4_000_000):
                         raise ValueError("NOCA response too large")
                 if await proc.wait():
                     raise ValueError("NOCA command failed")

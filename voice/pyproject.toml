@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "noca-vela"
-version = "0.1.0"
+version = "0.2.0"
 description = "Optional Windows voice companion for supervised NOCA experiments"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
     "httpx>=0.28.1,<0.29",
+    "PyJWT[crypto]>=2.10,<3",
     "websockets>=14.2,<17",
     "numpy>=1.26,<3",
     "sounddevice>=0.5.2,<0.6",

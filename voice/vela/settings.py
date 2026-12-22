@@ -43,6 +43,7 @@ class Settings:
     idle_seconds: int = 15
     monthly_usd: float = 30.0
     enabled: bool = False
+    backend: str = "native"
     sandbox: str = "vela-demo"
     target: str = "demo-desktop"
     distro: str = "Ubuntu" if sys.platform == "win32" else ""
@@ -59,12 +60,13 @@ class Settings:
         if (
             doc.keys() - {"voice", "noca"}
             or voice.keys() - {"mode", "native_voice", "idle_seconds", "monthly_usd"}
-            or noca.keys() - {"enabled", "sandbox", "target", "distro", "executable"}
+            or noca.keys() - {"enabled", "backend", "sandbox", "target", "distro", "executable"}
         ):
             raise ValueError("Unknown setting")
         s = cls(**voice, **noca)
         if (
             s.mode not in ("elevenlabs", "openai")
+            or s.backend not in ("native", "chatgpt")
             or type(s.enabled) is not bool
             or type(s.idle_seconds) is not int
             or not 5 <= s.idle_seconds <= 120

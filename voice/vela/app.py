@@ -4,11 +4,17 @@
 import argparse
 import asyncio
 import sys
+from uuid import uuid4
+import webbrowser
 import tkinter as tk
 
 from .audio import Audio
 from .controller import Controller
 from .jobs import Jobs
+from .lite_jobs import LiteJobs
+from .plan import Plan, MANAGE
+from .plan_auth import PlanAuth, PlanError
+from .plan_ui import PlanPanel
 from .settings import CREDENTIALS, MODEL, Settings, credential, directory, save_credentials
 from .usage import Meter
 
@@ -60,6 +66,9 @@ class Window:
         self.closing = False
         self.dialog = self.decision = None
         self.setup_dialog = None
+        self.folder = folder
+        self.plan = self.panel = self.click_task = None
+        self.using_plan = config.enabled and config.backend == "chatgpt"
         self.controller = Controller(config, folder, Audio(), meter, self, jobs)
         win.title("Vela  /  NOCA")
         win.configure(bg=BG)
@@ -87,6 +96,11 @@ class Window:
         button(line, "Learn Vela", lambda: self.controller.begin("enroll"))
         button(line, "Test wake offline", lambda: self.controller.begin("test"))
         button(line, "Provider setup", self.setup)
+        line = row(base, 6)
+        button(line, "ChatGPT plan", self.show_plan)
+        button(line, "Manage usage", lambda: webbrowser.open(MANAGE))
+        self.route = label(base, "", 9, SUB, wraplength=515)
+        self.route.pack(fill="x", pady=(5, 0))
         self.messages = tk.Text(
             base,
             height=6,
@@ -103,11 +117,13 @@ class Window:
         )
         self.messages.pack(fill="both", expand=True, pady=(14, 0))
         self.say(
-            "Start with Learn Vela or press F8 for a conversation. Wait for the tone. "
+            "Use ChatGPT plan for text without voice charges. "
+            "For voice, choose Learn Vela or press F8 and wait for the tone. "
             "Press Esc before changing modes. Use a headset to avoid echo."
         )
         self.joblabel = label(base, "Desktop controls off", 10, SUB, wraplength=520)
         self.joblabel.pack(fill="x", pady=(12, 0))
+        self.update_plan()
         if jobs:
             self.joblabel.configure(text=f"NOCA   /   {jobs.sandbox}   /   {jobs.target}")
             self.task = tk.StringVar()
@@ -121,13 +137,79 @@ class Window:
                 width=50,
             ).pack(fill="x")
             controls = row(base, 4)
-            for name in ("Status", "Result", "Pause", "Resume", "Stop"):
+            if self.using_plan:
+                button(controls, "Check report", lambda: self.check("report_visible"))
+                button(controls, "Check version", lambda: self.check("app_version"))
+            for name in (
+                ("Result", "Stop")
+                if self.using_plan
+                else ("Status", "Result", "Pause", "Resume", "Stop")
+            ):
                 button(controls, name, lambda op=name: self.controller.control("job_" + op.lower()))
         self.cost = label(base, "", 9, SUB)
         self.cost.pack(fill="x", pady=(10, 0))
         win.bind("<F8>", lambda _: self.controller.begin("talk"))
         win.bind("<F9>", lambda _: self.quiet())
         win.bind("<Escape>", lambda _: self.controller.mute())
+
+    def update_plan(self):
+        if self.using_plan:
+            if self.plan and self.plan.limited:
+                text = (
+                    "ChatGPT limit reached   /   Manage usage, then refresh models before retrying"
+                )
+            elif self.plan and self.plan.ready:
+                text = (
+                    "Using ChatGPT plan for NOCA Lite   /   " + self.plan.choices[self.plan.model]
+                )
+            else:
+                text = "NOCA Lite   /   Open ChatGPT plan to connect or refresh models"
+        elif self.config.enabled:
+            text = "Desktop uses the native NOCA model provider. Separate charges can apply."
+        else:
+            text = "Desktop off   /   Use ChatGPT plan for an optional text request"
+        self.route.configure(text=text)
+
+    def check_pending(self):
+        return bool(
+            self.controller.dispatched
+            or self.dialog
+            or (self.click_task and not self.click_task.done())
+        )
+
+    def show_plan(self):
+        try:
+            if not self.panel:
+                self.plan = Plan(PlanAuth(self.folder), self.say)
+                self.panel = PlanPanel(self)
+            self.panel.open()
+        except PlanError as exc:
+            self.say(str(exc))
+
+    async def inspect(self, scenario, png):
+        if not self.using_plan or not self.plan:
+            raise PlanError("ChatGPT plan not configured.")
+        try:
+            return await self.plan.inspect(scenario, png)
+        finally:
+            self.update_plan()
+
+    def check(self, scenario):
+        if not self.using_plan or self.check_pending():
+            return
+        if self.controller.worker and not self.controller.worker.done():
+            self.say("Press Esc to mute before running a desktop check without voice.")
+            return
+        self.click_task = asyncio.create_task(self._manual_check(scenario))
+
+    async def _manual_check(self, scenario):
+        if await self.confirm(scenario):
+            self.job({"message": "Checking the demo desktop using your ChatGPT plan…"})
+            result = await self.controller.jobs.execute(
+                "demo_check", scenario=scenario, request_id=uuid4().hex
+            )
+            self.job(result)
+            self.update_plan()
 
     def quiet(self):
         asyncio.create_task(self.controller.silence())
@@ -157,7 +239,19 @@ class Window:
         self.dialog = None
 
     async def confirm(self, scenario):
-        self.dismiss()
+        if self.dialog or (self.panel and self.panel.view):
+            return False
+        notice = "NOCA may send a screenshot of this desktop to its configured model provider. "
+        if self.using_plan:
+            if not self.plan or not self.plan.ready:
+                self.update_plan()
+                self.say("Open ChatGPT plan to connect or refresh models. No screenshot was taken.")
+                return False
+            account = next(a for a in self.plan.auth.accounts if a["client_id"] == self.plan.owner)
+            notice = (
+                f"Send one screenshot to OpenAI using the ChatGPT plan for {account['email']} "
+                f"({self.plan.owner[-6:]}, {self.plan.model}). NOCA retains the screenshot. "
+            )
         prompt = tk.Toplevel(self.win, bg=CARD, padx=20, pady=18)
         self.dialog = prompt
         self.decision = asyncio.get_running_loop().create_future()
@@ -171,7 +265,7 @@ class Window:
         label(
             prompt,
             f"{self.config.sandbox}  /  {self.config.target}\n\n"
-            "NOCA may send a screenshot of this desktop to its model provider. "
+            f"{notice}"
             f"Use a test desktop with synthetic data only. This request expires in {expiry} seconds.",
             wraplength=365,
         ).pack(fill="x")
@@ -256,6 +350,11 @@ class Window:
                 self.win.update()
                 await asyncio.sleep(0.012)
         finally:
+            if self.click_task and not self.click_task.done():
+                self.click_task.cancel()
+                await asyncio.gather(self.click_task, return_exceptions=True)
+            if self.panel:
+                await self.panel.shutdown()
             await self.controller.shutdown()
             self.win.destroy()
 
@@ -272,17 +371,17 @@ def main():
     folder.mkdir(parents=True, mode=0o700, exist_ok=True)
     try:
         config = Settings.load(folder)
-        jobs = (
-            Jobs(
-                config.sandbox,
-                config.target,
-                folder,
-                distro=config.distro,
-                executable=config.executable,
-            )
-            if config.enabled
-            else None
-        )
+        jobs = None
+        if config.enabled:
+            options = dict(distro=config.distro, executable=config.executable)
+            if config.backend == "chatgpt":
+
+                async def inspect(scenario, png):
+                    return await window.inspect(scenario, png)
+
+                jobs = LiteJobs(config.sandbox, config.target, folder, **options, infer=inspect)
+            else:
+                jobs = Jobs(config.sandbox, config.target, folder, **options)
     except (ValueError, TypeError, AttributeError):
         parser.error(
             f"Invalid settings. Compare {folder / 'config.toml'} with config.example.toml."
@@ -292,10 +391,11 @@ def main():
         for key in CREDENTIALS if config.mode == "elevenlabs" else CREDENTIALS[:1]:
             print(key, "present" if credential(key) else "missing")
         print("Wake profile:", "present" if (folder / "wake.json").exists() else "not enrolled")
-        print("NOCA:", f"{jobs.sandbox} / {jobs.target}" if jobs else "disabled")
+        print("NOCA:", f"{config.backend} / {jobs.sandbox} / {jobs.target}" if jobs else "disabled")
         return
     meter = Meter(folder, config.monthly_usd)
     try:
-        asyncio.run(Window(tk.Tk(), config, folder, meter, jobs).run())
+        window = Window(tk.Tk(), config, folder, meter, jobs)
+        asyncio.run(window.run())
     finally:
         meter.close()

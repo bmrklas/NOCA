@@ -71,11 +71,14 @@ class Controller:
             tts = ElevenLabs(keys[1], voice_id=keys[2], model=SPEECH_MODEL)
         else:
             native = self.settings.native_voice
+        tools = definitions(self.jobs is not None)
+        if self.settings.backend == "chatgpt":
+            tools = [t for t in tools if t["name"] not in ("job_pause", "job_resume")]
         rt = Realtime(
             keys[0],
             model=MODEL,
             instructions=PERSONA,
-            tools=definitions(self.jobs is not None),
+            tools=tools,
             native_voice=native,
         )
         return Conversation(
