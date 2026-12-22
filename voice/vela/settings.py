@@ -44,10 +44,20 @@ class Settings:
     monthly_usd: float = 30.0
     enabled: bool = False
     backend: str = "native"
+    reasoning: str = "router"
     sandbox: str = "vela-demo"
     target: str = "demo-desktop"
     distro: str = "Ubuntu" if sys.platform == "win32" else ""
     executable: str = "/usr/local/bin/noca" if sys.platform == "win32" else "noca"
+
+    @property
+    def lite(self):
+        # Older releases called the Lite backend "chatgpt".
+        return self.backend in ("lite", "chatgpt")
+
+    @property
+    def uses_plan(self):
+        return self.enabled and (self.lite or self.reasoning == "chatgpt")
 
     @classmethod
     def load(cls, root):
@@ -60,13 +70,15 @@ class Settings:
         if (
             doc.keys() - {"voice", "noca"}
             or voice.keys() - {"mode", "native_voice", "idle_seconds", "monthly_usd"}
-            or noca.keys() - {"enabled", "backend", "sandbox", "target", "distro", "executable"}
+            or noca.keys()
+            - {"enabled", "backend", "reasoning", "sandbox", "target", "distro", "executable"}
         ):
             raise ValueError("Unknown setting")
         s = cls(**voice, **noca)
         if (
             s.mode not in ("elevenlabs", "openai")
-            or s.backend not in ("native", "chatgpt")
+            or s.backend not in ("native", "lite", "chatgpt")
+            or s.reasoning not in ("router", "chatgpt")
             or type(s.enabled) is not bool
             or type(s.idle_seconds) is not int
             or not 5 <= s.idle_seconds <= 120

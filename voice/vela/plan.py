@@ -43,7 +43,7 @@ async def check_response(response):
         raise PlanError(problem(code, response.status_code))
 
 
-async def completed_text(response):
+async def completed_text(response, *, full=False):
     """Do not act on deltas. Late failure, truncation or a partial stream invalidates all output."""
     if "text/event-stream" not in response.headers.get("content-type", "").lower():
         raise PlanError("Expected a ChatGPT response stream.")
@@ -69,6 +69,12 @@ async def completed_text(response):
         if kind == "response.completed":
             if result.get("status", "completed") != "completed" or result.get("error"):
                 raise PlanError(problem((result.get("error") or {}).get("code")))
+            if full:
+                if result.get("status") != "completed" or not isinstance(
+                    result.get("output"), list
+                ):
+                    raise PlanError("Missing the completed NOCA response.")
+                return result
             answer = "".join(pieces).strip()
             if not answer:
                 answer = "".join(
@@ -110,17 +116,17 @@ class Plan:
             raise PlanError("Refresh this account's model list.")
         self.model = slug
 
-    async def _call(self, owner, body=None):
+    async def _call(self, owner, body=None, *, full=False):
         if not owner or not self.auth.connected or self.auth.selected != owner:
             raise PlanError("Connect your ChatGPT account before using this option.")
         try:
-            async with asyncio.timeout(75):
+            async with asyncio.timeout(135 if full else 75):
                 token = await self.auth.token()
                 if owner != self.auth.selected or not self.auth.connected:
                     raise PlanError("ChatGPT account changed. Try again.")
                 async with httpx.AsyncClient(
                     headers={"Authorization": f"Bearer {token}"},
-                    timeout=45,
+                    timeout=90 if full else 45,
                     follow_redirects=False,
                     transport=self.transport,
                 ) as client:
@@ -130,7 +136,7 @@ class Plan:
                         return response.json()["models"]
                     async with client.stream("POST", API + "/responses", json=body) as response:
                         await check_response(response)
-                        return await completed_text(response)
+                        return await completed_text(response, full=full)
         except PlanError as exc:
             if str(exc) == LIMIT:
                 self.limited = True

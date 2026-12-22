@@ -27,7 +27,7 @@
   </strong>
 </p>
 
-> **Available in this fork** · [Vela voice mode for Windows](voice/README.md) adds local wake detection, OpenAI Realtime Mini and ElevenLabs speech. Try the offline wake test or [sign in with ChatGPT](voice/README.md#use-your-chatgpt-plan) for text and supervised NOCA Lite screenshot checks. Voice billing is separate.
+> **Available in this fork** · [Vela voice mode for Windows](voice/README.md) adds local wake detection, OpenAI Realtime Mini and ElevenLabs speech. Use [NOCA Standard](voice/README.md#run-a-standard-task) for supervised spoken or typed tasks across applications. Optional features include ChatGPT plan reasoning (experimental) and read-only Lite checks. Voice billing is separate.
 
 **NOCA** is an experimental toolkit for researchers studying secure computer use by AI agents across desktop applications, browsers and terminals. Use it to run a task on an isolated target machine, vary the models used for planning and execution, and inspect tool approvals, recorded actions and outcomes.
 

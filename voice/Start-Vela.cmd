@@ -5,10 +5,10 @@ if not exist ".venv\Scripts\python.exe" (
   echo Creating a local Python 3.12 environment for Vela...
   py -3.12 -m venv .venv || goto :failed
 )
-if not exist ".venv\vela-0.2.0-ready" (
+if not exist ".venv\vela-0.3.0-ready" (
   ".venv\Scripts\python.exe" -m pip install --only-binary=:all: -r requirements.txt || goto :failed
   ".venv\Scripts\python.exe" -m unittest discover -s tests -q || goto :failed
-  echo ready> ".venv\vela-0.2.0-ready"
+  echo ready> ".venv\vela-0.3.0-ready"
 )
 ".venv\Scripts\python.exe" -m vela || goto :failed
 exit /b 0

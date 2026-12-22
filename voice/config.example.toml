@@ -8,7 +8,8 @@ monthly_usd = 30.0              # estimated voice usage only, not a provider cap
 
 [noca]
 enabled = false
-backend = "native"              # or "chatgpt" for plan-based checks on a Lite sandbox
+backend = "native"              # Standard. Use "lite" for read-only ChatGPT checks.
+reasoning = "chatgpt"          # Standard plan adapter (experimental), or "router" for existing NOCA providers
 sandbox = "vela-demo"
 target = "demo-desktop"         # exact linked VM name
 distro = "Ubuntu"               # WSL2 distribution on Windows

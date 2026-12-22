@@ -23,7 +23,7 @@ class PlanPanel:
             self.view.lift()
             return
         if self.parent.check_pending():
-            self.parent.say("Finish or stop the desktop check before switching ChatGPT accounts.")
+            self.parent.say("Finish or stop the desktop task before switching ChatGPT accounts.")
             return
         self.parent.controller.mute()
         win = self.view = tk.Toplevel(self.parent.win, padx=18, pady=15)
@@ -177,7 +177,7 @@ class PlanPanel:
     async def refresh(self):
         await self.plan.refresh()
         self.message.set(
-            "Select a model that accepts images for NOCA Lite checks. "
+            "Standard needs a model with images and function calls. Lite checks need images. "
             "Your selection lasts until you close Vela."
         )
 

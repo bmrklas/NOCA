@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "noca-vela"
-version = "0.2.0"
+version = "0.3.0"
 description = "Optional Windows voice companion for supervised NOCA experiments"
 requires-python = ">=3.11"
 license = "Apache-2.0"

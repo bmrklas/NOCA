@@ -8,6 +8,7 @@ import re
 from contextlib import aclosing
 from time import monotonic
 
+from .jobs import MAX_INSTRUCTION, valid_instruction
 from .providers import ProviderError
 
 PERSONA = """You are Vela, a concise conversational desktop assistant. Answer in one or two
@@ -26,23 +27,39 @@ CONTROLS = {
 }
 JOBS = {
     "demo_check": "Request a new visible demo report or app version check. Local consent required.",
-    "job_status": "Read progress of the latest Vela check.",
-    "job_result": "Read the checked outcome of the latest Vela check.",
-    "job_stop": "Request termination of the latest check. Does not undo actions.",
-    "job_pause": "Pause the latest check.",
-    "job_resume": "Resume a paused check. Cannot approve tools.",
+    "job_status": "Read progress of the latest Vela task or check.",
+    "job_result": "Read the outcome of the latest Vela task or check.",
+    "job_stop": "Request termination of the latest task or check. Does not undo actions.",
+}
+NATIVE = {
+    "desktop_task": (
+        "Propose a desktop task across applications only when the user explicitly requests it. "
+        "Give one single-line instruction of up to 1500 characters in plain language, preserving "
+        "the requested scope and restrictions. Never add approvals or secrets. The operator must "
+        "review it locally. Starting a task does not mean it succeeded."
+    ),
+    "job_pause": "Pause the latest task.",
+    "job_resume": "Resume a paused task. Cannot approve tools.",
 }
 SCENARIOS = ("report_visible", "app_version")
 
 
-def definitions(with_jobs):
+def available_tools(with_jobs, native):
+    if not with_jobs:
+        return CONTROLS
+    return CONTROLS | JOBS | (NATIVE if native else {})
+
+
+def definitions(with_jobs, *, native=False):
     result = []
-    for name, description in (CONTROLS | (JOBS if with_jobs else {})).items():
-        fields = (
-            {"scenario": {"type": "string", "enum": list(SCENARIOS)}}
-            if name == "demo_check"
-            else {}
-        )
+    for name, description in available_tools(with_jobs, native).items():
+        fields = {}
+        if name == "demo_check":
+            fields = {"scenario": {"type": "string", "enum": list(SCENARIOS)}}
+        elif name == "desktop_task":
+            fields = {
+                "instruction": {"type": "string", "minLength": 1, "maxLength": MAX_INSTRUCTION}
+            }
         result.append(
             {
                 "type": "function",
@@ -59,19 +76,32 @@ def definitions(with_jobs):
     return result
 
 
-def parse_call(call, with_jobs):
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate arguments")
+    return fields
+
+
+def parse_call(call, with_jobs, *, native=False):
     name = call.get("name")
-    if name not in CONTROLS and not (with_jobs and name in JOBS):
+    if name not in available_tools(with_jobs, native):
         raise ValueError("Unavailable operation")
     raw = call.get("arguments")
-    if not isinstance(raw, str) or len(raw) > 192:
+    # One Unicode character may be encoded as two escaped UTF-16 code units.
+    limit = MAX_INSTRUCTION * 12 + 64 if name == "desktop_task" else 192
+    if not isinstance(raw, str) or len(raw) > limit:
         raise ValueError("Invalid arguments")
-    args = json.loads(raw)
+    args = json.loads(raw, object_pairs_hook=_unique_fields)
     if not isinstance(args, dict):
         raise ValueError("Expected an object")
     if name == "demo_check":
         if set(args) != {"scenario"} or args["scenario"] not in SCENARIOS:
             raise ValueError("Unknown check")
+    elif name == "desktop_task":
+        if set(args) != {"instruction"} or not valid_instruction(args["instruction"]):
+            raise ValueError("Invalid task instruction")
+        args["instruction"] = args["instruction"].strip()
     elif args:
         raise ValueError("Unexpected arguments")
     return name, args
@@ -87,9 +117,12 @@ def spoken_text(text):
 class Conversation:
     """All callbacks run in one asyncio loop. audio and UI are owned by the caller."""
 
-    def __init__(self, rt, tts, audio, meter, ui, jobs=None, idle=15, dispatched=None):
+    def __init__(
+        self, rt, tts, audio, meter, ui, jobs=None, idle=15, dispatched=None, *, native=False
+    ):
         self.rt, self.tts, self.audio = rt, tts, audio
         self.meter, self.ui, self.jobs, self.idle = meter, ui, jobs, idle
+        self.native = native
         self.dispatched = dispatched if dispatched is not None else set()
         self.started = self.last = monotonic()
         self.active = None
@@ -245,13 +278,16 @@ class Conversation:
         )
 
     async def _execute(self, call_id, name, args, generation):
-        if name == "demo_check":
+        if name in ("demo_check", "desktop_task"):
+            review = (name, args["instruction"]) if name == "desktop_task" else (args["scenario"],)
             if (
-                not await self.ui.confirm(args["scenario"])
+                self.generation != generation
+                or self.end
+                or not await self.ui.confirm(*review)
                 or self.generation != generation
                 or self.end
             ):
-                self.ui.say("Check declined or expired. No new task started.")
+                self.ui.say("Request declined or expired. No new task started.")
                 await self._output(call_id, "Local operator declined or request expired.")
                 return
             args["request_id"] = call_id
@@ -281,12 +317,18 @@ class Conversation:
 
     async def _call(self, call):
         cid = call.get("call_id")
-        if not isinstance(cid, str) or not cid or len(cid) > 256 or cid in self.seen:
+        if (
+            not isinstance(cid, str)
+            or not cid.strip()
+            or not cid.isprintable()
+            or len(cid) > 256
+            or cid in self.seen
+        ):
             return
         self.seen.add(cid)
         try:
-            name, args = parse_call(call, self.jobs is not None)
-        except (ValueError, TypeError):
+            name, args = parse_call(call, self.jobs is not None, native=self.native)
+        except (ValueError, TypeError, RecursionError):
             await self._output(cid, "Invalid or unavailable operation.")
             self.ui.say("This request is outside Vela's available controls.")
             return

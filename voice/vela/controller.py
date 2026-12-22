@@ -66,20 +66,20 @@ class Controller:
         ]
         if not all(keys):
             raise ProviderError("Set your provider credentials first. No audio was sent.")
-        native, tts = "", None
+        native_voice, tts = "", None
         if self.settings.mode == "elevenlabs":
             tts = ElevenLabs(keys[1], voice_id=keys[2], model=SPEECH_MODEL)
         else:
-            native = self.settings.native_voice
-        tools = definitions(self.jobs is not None)
-        if self.settings.backend == "chatgpt":
-            tools = [t for t in tools if t["name"] not in ("job_pause", "job_resume")]
+            native_voice = self.settings.native_voice
+        jobs = self.jobs if self.settings.enabled else None
+        native = jobs is not None and self.settings.backend == "native"
+        tools = definitions(jobs is not None, native=native)
         rt = Realtime(
             keys[0],
             model=MODEL,
             instructions=PERSONA,
             tools=tools,
-            native_voice=native,
+            native_voice=native_voice,
         )
         return Conversation(
             rt,
@@ -87,9 +87,10 @@ class Controller:
             self.audio,
             self.meter,
             self.ui,
-            self.jobs,
+            jobs,
             self.settings.idle_seconds,
             self.dispatched,
+            native=native,
         )
 
     async def _wait(self, detector):
